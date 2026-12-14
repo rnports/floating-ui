@@ -1,0 +1,30 @@
+# APP_ID: Android and iOS com.rnports.floatingui.example.
+appId: ${APP_ID}
+---
+- stopApp
+- openLink: 'rnports-floatingui:///demos'
+- tapOn:
+    text: '^Open$'
+    optional: true
+# Swipe at the edge so nested scroll demos do not capture the gallery gesture.
+- repeat:
+    times: 9
+    while:
+      notVisible: '^Portal$'
+    commands:
+      - swipe:
+          start: 2%, 86%
+          end: 2%, 14%
+          duration: 360
+- extendedWaitUntil:
+    visible: '^Portal$'
+    timeout: 5000
+- assertVisible: 'Local popover'
+- tapOn: '^Portal$'
+- assertVisible: 'Portal popover'
+- tapOn:
+    id: layout-reference
+- assertNotVisible: 'Portal popover'
+- tapOn:
+    id: layout-reference
+- assertVisible: 'Portal popover'

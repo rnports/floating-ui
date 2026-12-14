@@ -1,0 +1,27 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@/*": [
+        "./docs/src/*"
+      ],
+      "@rnports/floating-ui": [
+        "./packages/floating-ui/src/index.ts"
+      ],
+      "@rnports/floating-ui/index.web": [
+        "./packages/floating-ui/src/index.web.ts"
+      ]
+    },
+    "types": [
+      "jest",
+      "node"
+    ]
+  },
+  "include": [
+    "test/**/*.ts",
+    "test/**/*.tsx"
+  ]
+}

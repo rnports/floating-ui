@@ -1,0 +1,15 @@
+# APP_ID: Android and iOS com.rnports.floatingui.example.
+appId: ${APP_ID}
+---
+- stopApp
+- openLink: 'rnports-floatingui:///'
+- tapOn:
+    text: '^Open$'
+    optional: true
+- assertVisible: 'Floating UI.*'
+- tapOn: 'Quick start.*'
+- assertVisible: 'AnchoredPopover.tsx.*'
+- tapOn: '^Demos$'
+- assertVisible: 'Floating UI Demos'
+- tapOn: '^Docs$'
+- assertVisible: 'Quick start.*'

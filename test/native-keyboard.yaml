@@ -1,0 +1,15 @@
+# APP_ID: Android and iOS com.rnports.floatingui.example.
+appId: ${APP_ID}
+---
+- stopApp
+- openLink: 'rnports-floatingui:///keyboard'
+- tapOn:
+    text: '^Open$'
+    optional: true
+- assertVisible:
+    id: keyboard-popup
+- tapOn:
+    id: keyboard-input
+- inputText: 'a'
+- assertVisible:
+    id: keyboard-popup

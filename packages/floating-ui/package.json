@@ -1,0 +1,70 @@
+{
+  "name": "@rnports/floating-ui",
+  "version": "0.1.0",
+  "description": "Native-powered Floating UI for React Native",
+  "keywords": [
+    "floating-ui",
+    "native",
+    "popover",
+    "positioning",
+    "react-native"
+  ],
+  "homepage": "https://github.com/rnports/floating-ui#readme",
+  "bugs": {
+    "url": "https://github.com/rnports/floating-ui/issues"
+  },
+  "license": "MIT",
+  "author": "shixianqin",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rnports/floating-ui.git",
+    "directory": "packages/floating-ui"
+  },
+  "files": [
+    "dist",
+    "ios",
+    "android",
+    "RNPortsFloatingUI.podspec",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "main": "./dist/index.web.js",
+  "module": "./dist/index.web.js",
+  "types": "./dist/index.web.d.ts",
+  "react-native": "./dist/index.js",
+  "exports": {
+    ".": {
+      "browser": "./dist/index.web.js",
+      "react-native": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./dist/index.web.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsdown",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@floating-ui/core": "^1.8.0",
+    "@floating-ui/utils": "^0.2.12"
+  },
+  "devDependencies": {
+    "@floating-ui/react-dom": "^2.1.9"
+  },
+  "peerDependencies": {
+    "@floating-ui/react-dom": "^2.1.9"
+  },
+  "peerDependenciesMeta": {
+    "@floating-ui/react-dom": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,23 @@
+# APP_ID: Android com.rnports.floatingui.example.
+appId: ${APP_ID}
+---
+- launchApp:
+    stopApp: true
+- assertVisible: "^placement: 'top'$"
+# Start above the grid and scroll with the reference still centered.
+- swipe:
+    start: 94%, 49%
+    end: 94%, 22%
+    duration: 650
+- assertVisible: "^placement: 'top'$"
+- swipe:
+    start: 94%, 49%
+    end: 94%, 55%
+    duration: 450
+- assertVisible: "^placement: 'top'$"
+# Start inside the grid and drag the reference up to trigger a real flip.
+- swipe:
+    start: 50%, 49%
+    end: 50%, 35%
+    duration: 450
+- assertVisible: "^placement: 'top' → 'bottom'$"

@@ -1,0 +1,63 @@
+buildscript {
+  repositories { google(); mavenCentral() }
+  dependencies {
+    classpath 'com.android.tools.build:gradle:8.7.2'
+    classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${rootProject.ext.kotlinVersion}"
+  }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'jacoco'
+if (project.extensions.findByName('kotlin') == null) {
+  apply plugin: 'kotlin-android'
+}
+
+android {
+  namespace 'com.rnports.floatingui'
+  compileSdkVersion rootProject.ext.compileSdkVersion
+
+  defaultConfig {
+    minSdkVersion rootProject.ext.minSdkVersion
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  testOptions {
+    unitTests.includeAndroidResources = true
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'androidx.core:core:1.15.0'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.16'
+  testImplementation 'org.mockito:mockito-core:5.18.0'
+}
+
+jacoco {
+  toolVersion = '0.8.13'
+}
+
+tasks.withType(Test).configureEach {
+  jacoco.includeNoLocationClasses = true
+  jacoco.excludes = ['jdk.internal.*']
+}
+
+tasks.register('jacocoDebugTestReport', JacocoReport) {
+  dependsOn 'testDebugUnitTest'
+  reports {
+    xml.required = true
+    html.required = true
+  }
+  sourceDirectories.from(files('src/main/java'))
+  classDirectories.from(fileTree(layout.buildDirectory.dir('tmp/kotlin-classes/debug')) {
+    include 'com/rnports/floatingui/**/*.class'
+  })
+  executionData.from(fileTree(layout.buildDirectory) {
+    include 'jacoco/testDebugUnitTest.exec'
+  })
+}

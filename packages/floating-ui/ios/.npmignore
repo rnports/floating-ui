@@ -1,0 +1,5 @@
+Tests/
+Package.swift
+test-native.sh
+.build/
+.swiftpm/

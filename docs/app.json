@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "RNPorts FloatingUI Example",
+    "slug": "rnports-floatingui-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "rnports-floatingui",
+    "ios": {
+      "bundleIdentifier": "com.rnports.floatingui.example"
+    },
+    "android": {
+      "package": "com.rnports.floatingui.example",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "static"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

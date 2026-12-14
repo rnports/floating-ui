@@ -1,0 +1,32 @@
+name: Check release package
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm --filter @rnports/floating-ui-docs run lint
+      - run: pnpm --filter @rnports/floating-ui-docs run typecheck
+      - run: node --conditions=browser --test test/package-web-exports.test.js
+      - run: node --test test/upstream-hook-alignment.test.js
+      - run: pnpm --filter @rnports/floating-ui-docs run export:web
+      - run: node docs/test/static-export.mjs
+      - run: pnpm run test:package
