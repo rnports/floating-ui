@@ -125,6 +125,63 @@ test('preserves negative clipping extents when an ancestor is outside the viewpo
   ).resolves.toEqual({ x: 500, y: 120, width: -200, height: 200 });
 });
 
+test.each([
+  ['viewport', 180],
+  ['layoutViewport', 320],
+] as const)('shifts against %s while still clipping to ancestors', async (rootBoundary, expectedY) => {
+  const reference = {} as ViewInstance;
+  const floating = {} as ViewInstance;
+  const getClippingGeometry = jest.fn();
+  const platform = createPlatform({
+    geometry: {
+      ...geometry,
+      reference: { ...geometry.reference, y: 360 },
+      floatingClipping: {
+        viewport: { x: 0, y: 0, width: 300, height: 240 },
+        layoutViewport: { x: 0, y: 0, width: 300, height: 400 },
+        ancestors: [{ x: 0, y: 0, width: 300, height: 380 }],
+      },
+    },
+    reference,
+    floating,
+    getClippingGeometry,
+  });
+  const result = await computePosition(reference, floating, {
+    platform,
+    placement: 'bottom',
+    middleware: [shift({ rootBoundary, crossAxis: true })],
+  });
+  expect(result.y).toBe(expectedY);
+  expect(getClippingGeometry).not.toHaveBeenCalled();
+});
+
+test('reads both viewport boundaries with one window measurement', async () => {
+  const reference = {} as ViewInstance;
+  const floating = {} as ViewInstance;
+  const viewport = { x: 0, y: 20, width: 300, height: 220 };
+  const layoutViewport = { ...viewport, height: 380 };
+  const getClippingGeometry = jest.fn().mockResolvedValue({ viewport, layoutViewport, ancestors: [] });
+  const platform = createPlatform({ geometry, reference, floating, getClippingGeometry });
+  const options = { element: floating, boundary: [], strategy: 'absolute' as const };
+  await expect(platform.getClippingRect({ ...options, rootBoundary: 'viewport' })).resolves.toEqual(viewport);
+  await expect(platform.getClippingRect({ ...options, rootBoundary: 'layoutViewport' })).resolves.toEqual(layoutViewport);
+  expect(getClippingGeometry).toHaveBeenCalledTimes(1);
+  expect(getClippingGeometry).toHaveBeenCalledWith('floating', false);
+});
+
+test('reports an outdated native build when the layout viewport is requested', async () => {
+  const reference = {} as ViewInstance;
+  const floating = {} as ViewInstance;
+  const platform = createPlatform({
+    geometry: { ...geometry, floatingClipping: clipping },
+    reference,
+    floating,
+  });
+  await expect(platform.getClippingRect({
+    element: floating, boundary: 'clippingAncestors', rootBoundary: 'layoutViewport', strategy: 'absolute',
+  })).rejects.toThrow('layoutViewport requires rebuilding the native app');
+});
+
 test('viewport-only clipping leaves ancestor clipping lazy', async () => {
   const reference = {} as ViewInstance;
   const floating = {} as ViewInstance;

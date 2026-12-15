@@ -69,7 +69,7 @@ final class ObserverTests: XCTestCase {
     let partial = try XCTUnwrap(events(observer).last?["geometry"] as? [String: Any])
     XCTAssertNil(partial["floatingClipping"])
     let clipping = try XCTUnwrap(partial["referenceClipping"] as? [String: Any])
-    XCTAssertEqual(Set(clipping.keys), ["viewport", "ancestors", "includesAncestors"])
+    XCTAssertEqual(Set(clipping.keys), ["viewport", "layoutViewport", "ancestors", "includesAncestors"])
     XCTAssertEqual(clipping["ancestors"] as? [[String: CGFloat]], [])
     XCTAssertEqual(clipping["includesAncestors"] as? Bool, false)
 
@@ -742,6 +742,22 @@ final class ObserverTests: XCTestCase {
     otherWindow.onReadInsets = nil
     afterQueue()
     XCTAssertEqual(events(observer).compactMap { $0["id"] as? String }.sorted(), ["group", "independent"])
+  }
+
+  func testLayoutViewportKeepsSafeAreaWhenKeyboardAppears() throws {
+    let window = SafeAreaWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    window.insets = UIEdgeInsets(top: 30, left: 0, bottom: 20, right: 0)
+    let (_, _, _, reference, _) = fixture(window: window)
+    var platform = FloatingGeometry()
+    let keyboard = window.convert(CGRect(x: 0, y: 500, width: 400, height: 300),
+                                  to: window.screen.coordinateSpace)
+    platform.updateKeyboard(Notification(name: UIResponder.keyboardWillChangeFrameNotification,
+      userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: keyboard)]))
+
+    let clipping = platform.getClippingGeometry(for: reference, in: window, usePresentation: false,
+      useKeyboardLayoutGuide: false, includeAncestors: false)
+    XCTAssertEqual(clipping["viewport"] as? [String: CGFloat], ["x": 0, "y": 30, "width": 400, "height": 470])
+    XCTAssertEqual(clipping["layoutViewport"] as? [String: CGFloat], ["x": 0, "y": 30, "width": 400, "height": 750])
   }
 
   func testSafeAreaChangesReachOnlyViewportSubscriptionsInThatWindow() throws {

@@ -112,6 +112,8 @@ The upstream `@floating-ui/react` package provides interaction hooks and compone
 | Virtual anchors                  | `getBoundingClientRect()` returns a rect in logical pixels in window coordinates. Point `contextElement` at a host view to inherit its clipping and observation scope. `inline()` can use the individual rects from `getClientRects()`. Track position changes that occur entirely in JS with `animationFrame: true` or a manual `update()`.                                         |
 | Visibility and size              | `hide()` provides data for visibility decisions. The caller controls visibility. [Native layout commits and remeasurement with `size()`](https://github.com/rnports/floating-ui/blob/main/packages/floating-ui/src/UPSTREAM.md#react-positioning)                                                                                                                                                                                                        |
 
+Set `rootBoundary: 'layoutViewport'` to use the window's safe-area or system-bar bounds before applying the keyboard inset. Clipping ancestors still limit the result. On Android, sized or offset windows follow their own decor bounds if the window manager resizes them. Rebuild the native app after upgrading to use this boundary.
+
 ## Compatibility
 
 - The package ships ESM for web and React Native.

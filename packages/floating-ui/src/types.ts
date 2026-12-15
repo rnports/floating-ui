@@ -78,7 +78,7 @@ export type Middleware = Omit<CoreMiddleware, 'fn'> & {
 /** @see https://github.com/floating-ui/floating-ui/blob/12d94738472e922e1b3fa31b02b2b61b9ed77e6a/packages/dom/src/types.ts#L113-L119 */
 // RN takes window-coordinate rectangles in place of DOM clipping elements.
 export type Boundary = 'clippingAncestors' | Rect | Rect[];
-export type RootBoundary = 'viewport' | Rect;
+export type RootBoundary = 'viewport' | 'layoutViewport' | Rect;
 export type DetectOverflowOptions = Omit<CoreDetectOverflowOptions, 'boundary' | 'rootBoundary'> & {
   boundary?: Boundary | undefined;
   rootBoundary?: RootBoundary | undefined;

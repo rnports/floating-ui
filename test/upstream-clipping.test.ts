@@ -17,6 +17,7 @@ import { createPlatform } from '../packages/floating-ui/src/platform';
 const referenceRect = { x: 120, y: 140, width: 40, height: 20 };
 const floatingRect = { x: 0, y: 0, width: 80, height: 30 };
 const viewport = { x: 0, y: 0, width: 300, height: 400 };
+const reducedVisualHeight = 175;
 const referenceClip = { x: 110, y: 100, width: 60, height: 80 };
 const floatingClip = { x: 95, y: 95, width: 100, height: 110 };
 const explicitClip = { x: 135, y: 95, width: 60, height: 110 };
@@ -27,6 +28,7 @@ type Case = {
   options?: DetectOverflowOptions;
   explicit?: 'rect' | 'elements';
   virtual?: 'hosted' | 'unhosted';
+  visualHeight?: number;
   reads: [string, boolean][];
   overflow: { top: number; right: number; bottom: number; left: number };
 };
@@ -36,6 +38,20 @@ type Case = {
 test.each<Case>([
   {
     name: 'default floating clipping ancestors',
+    reads: [['floating', true]],
+    overflow: { top: -65, right: -15, bottom: -15, left: -5 },
+  },
+  {
+    name: 'viewport clips to the smaller visual viewport',
+    options: { rootBoundary: 'viewport' },
+    visualHeight: reducedVisualHeight,
+    reads: [['floating', true]],
+    overflow: { top: -65, right: -15, bottom: 15, left: -5 },
+  },
+  {
+    name: 'layoutViewport still clips to ancestors with a smaller visual viewport',
+    options: { rootBoundary: 'layoutViewport' },
+    visualHeight: reducedVisualHeight,
     reads: [['floating', true]],
     overflow: { top: -65, right: -15, bottom: -15, left: -5 },
   },
@@ -80,7 +96,7 @@ test.each<Case>([
   },
 ])(
   'matches installed DOM clipping for $name',
-  async ({ options, explicit, virtual, reads, overflow }) => {
+  async ({ options, explicit, virtual, visualHeight, reads, overflow }) => {
     const { window } = new JSDOM();
     const globals = {
       Node: globalThis.Node,
@@ -104,6 +120,11 @@ test.each<Case>([
       };
       setSize(document.documentElement, viewport.width, viewport.height);
       setSize(document.body, viewport.width, viewport.height);
+      if (visualHeight !== undefined) {
+        Object.defineProperty(window, 'visualViewport', {
+          value: { width: viewport.width, height: visualHeight, offsetLeft: 0, offsetTop: 0 },
+        });
+      }
       function clippingHost(rect: typeof viewport) {
         const host = document.createElement('div');
         host.style.overflow = 'hidden';
@@ -176,7 +197,8 @@ test.each<Case>([
         : reference;
       const getClippingGeometry = jest.fn(
         async (kind: 'reference' | 'floating', ancestors: boolean) => ({
-          viewport,
+          viewport: { ...viewport, height: visualHeight ?? viewport.height },
+          layoutViewport: viewport,
           ancestors: ancestors ? [kind === 'reference' ? referenceClip : floatingClip] : [],
         }),
       );

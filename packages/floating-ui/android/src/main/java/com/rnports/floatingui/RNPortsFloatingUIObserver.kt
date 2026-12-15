@@ -72,7 +72,7 @@ private class Observation(val id: String, val tags: HostTags, val signal: Signal
   var previousReference: RectF? = null
   var previousVisibleReference: RectF? = null
   var previousPositioningSpace: PositioningSpace? = null
-  var previousViewport: RectF? = null
+  var previousViewports: ViewportRects? = null
   var ignoreFloatingResize = false
   var retryUntil = 0L
   var hosts: Hosts? = null
@@ -292,7 +292,8 @@ class RNPortsFloatingUIObserver(private val context: ReactApplicationContext) :
     }
     val geometry = platform.getClippingGeometry(view, ancestors)
     return Arguments.createMap().apply {
-      putMap("viewport", rectMap(geometry.viewport))
+      putMap("viewport", rectMap(geometry.viewports.visual))
+      putMap("layoutViewport", rectMap(geometry.viewports.layout))
       putArray("ancestors", Arguments.createArray().apply { geometry.ancestors.forEach { pushMap(rectMap(it)) } })
       putBoolean("includesAncestors", ancestors)
     }
@@ -425,11 +426,11 @@ class RNPortsFloatingUIObserver(private val context: ReactApplicationContext) :
     }
 
     if (signal == Signal.ANCESTOR_RESIZE || signal == Signal.LAYOUT_SHIFT) {
-      observation.previousViewport = platform.getViewportRect(hosts.root)
+      observation.previousViewports = platform.getViewports(hosts.root)
       val listener = ViewTreeObserver.OnGlobalLayoutListener {
-        val next = platform.getViewportRect(hosts.root)
-        if (next != observation.previousViewport) {
-          observation.previousViewport = next
+        val next = platform.getViewports(hosts.root)
+        if (next != observation.previousViewports) {
+          observation.previousViewports = next
           schedule(observation, viewportResize = signal == Signal.LAYOUT_SHIFT)
         } else if (signal == Signal.LAYOUT_SHIFT) schedule(observation)
       }
@@ -462,7 +463,7 @@ class RNPortsFloatingUIObserver(private val context: ReactApplicationContext) :
       when (signal) {
         Signal.LAYOUT_SHIFT -> {
           if (view === hosts.root && resized) {
-            observation.previousViewport = platform.getViewportRect(hosts.root)
+            observation.previousViewports = platform.getViewports(hosts.root)
             schedule(observation, viewportResize = true)
           } else schedule(observation)
         }
@@ -475,7 +476,7 @@ class RNPortsFloatingUIObserver(private val context: ReactApplicationContext) :
           }
         }
         Signal.ANCESTOR_RESIZE -> if (resized) {
-          if (view === hosts.root) observation.previousViewport = platform.getViewportRect(hosts.root)
+          if (view === hosts.root) observation.previousViewports = platform.getViewports(hosts.root)
           schedule(observation)
         }
         else -> Unit

@@ -27,6 +27,10 @@ android {
 
   testOptions {
     unitTests.includeAndroidResources = true
+    // Robolectric loads framework resources for several Android releases in one JVM.
+    unitTests.all {
+      maxHeapSize = '1g'
+    }
   }
 }
 

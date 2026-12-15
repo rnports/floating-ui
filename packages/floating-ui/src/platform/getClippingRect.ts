@@ -33,7 +33,7 @@ export function createGetClippingRect({
   }) {
     const useClippingAncestors = boundary === 'clippingAncestors';
     const isWindowElement = element === windowElement;
-    const useViewport = rootBoundary === 'viewport';
+    const useViewport = rootBoundary === 'viewport' || rootBoundary === 'layoutViewport';
     const explicit: unknown[] = useClippingAncestors
       ? []
       : Array.isArray(boundary)
@@ -47,7 +47,7 @@ export function createGetClippingRect({
       useClippingAncestors && !isWindowElement
         ? await geometry.readClippingAncestors(kind)
         : explicit;
-    const root = useViewport ? await geometry.readViewport(kind) : rootBoundary;
+    const root = useViewport ? await geometry.readViewport(kind, rootBoundary) : rootBoundary;
     const clippingAncestors = [...elementClippingAncestors, root];
 
     const firstRect = rectToClientRect(clippingAncestors[0]);

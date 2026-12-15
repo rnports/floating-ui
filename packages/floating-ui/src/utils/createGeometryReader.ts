@@ -50,14 +50,16 @@ export function createGeometryReader(
     return (await query).ancestors;
   }
 
-  async function readViewport(kind: ElementKind) {
+  async function readViewport(kind: ElementKind, boundary: 'viewport' | 'layoutViewport') {
     // Native requires both hosts to share a window. Prefer the event viewport
     // even when an ancestor query has to fill a gap in that event's sample.
-    return (
-      snapshot?.referenceClipping?.viewport ??
-      snapshot?.floatingClipping?.viewport ??
-      (await (viewportSource ??= readClipping(kind, false))).viewport
-    );
+    const clipping = snapshot?.referenceClipping ?? snapshot?.floatingClipping ??
+      await (viewportSource ??= readClipping(kind, false));
+    const rect = clipping[boundary];
+    if (!rect) {
+      throw new Error('@rnports/floating-ui layoutViewport requires rebuilding the native app');
+    }
+    return rect;
   }
 
   return {

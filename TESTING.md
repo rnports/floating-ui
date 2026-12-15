@@ -184,3 +184,118 @@ exports on all three platforms, and the static site check. Standalone tarball in
 11.12.1 confirmed that React Native 0.79.0 uses one copy of React 19.0.0 and installs no React DOM
 packages. The web host supplies `@floating-ui/react-dom` 2.1.9 and shares its React and React DOM
 18.3.1 with the library. Native device builds remain unverified for this change.
+
+The December 14, 2026 layout viewport change passed library and example lint and type checks,
+765 Jest tests, 36 upstream hook comparisons, five package entry point tests, and the standalone
+tarball installation test. The Jest clipping tests compare complete native and DOM 1.8.0 results
+for both root boundaries with a smaller visual viewport and a clipping ancestor. The change also
+passed 63 Android Robolectric tests and 58 XCTest tests on iPhone 18 Pro (floating-ui) with iOS 27.2.
+
+The Robolectric regressions simulate the decor shrinking with no remaining IME inset. API 29
+covers explicit `adjustResize`, `adjustPan`, `adjustNothing`, and an unspecified adjustment mode.
+API 30 and 33 cover `adjustResize` with current window metrics. The observer reports the smaller
+`viewport` and the original `layoutViewport`. The suite also verifies that a sized Dialog retains
+its own boundary and that a layout viewport change triggers an update while the keyboard keeps
+the visual viewport fixed.
+
+The rebuilt development apps passed the keyboard and observer Maestro flows with the default
+root boundary on iPhone 18 Pro (floating-ui) with iOS 27.2 and Medium_Phone_floating-ui with
+Android 17. A separate check on Medium_Phone_floating-ui measured both native rectangles.
+Opening the keyboard reduced `viewport` and preserved `layoutViewport`. Dismissing it restored
+the original `viewport`. Decor resizing on API 29, 30, and 33 was verified in Robolectric.
+System bar and window size transitions with `layoutViewport` remain unverified on device.
+
+The Android follow-up passed 65 Robolectric tests, 765 Jest tests, 36 upstream hook comparisons,
+and lint and type checking for the library and example. The API 30 regressions cover hidden
+navigation bar space reserved by the host and two floating pairs sharing one window. A global
+layout with unchanged geometry makes zero WindowManager inset queries. After the decor resizes,
+both pairs receive updated snapshots and share one query. The rebuilt Android example passed the
+keyboard and observer Maestro flows on Medium_Phone_floating-ui with Android 17. The system bar
+regression uses simulated insets, and Release frame timing remains unmeasured.
+
+The next Android fix passed 67 Robolectric tests, 765 Jest tests, 36 upstream hook comparisons,
+and lint and type checking for the library and example. The API 33 Dialog regression verifies
+Android's compatibility adjustment and simulates the IME shortening the decor. The API 30 cutout
+regression covers a window that can extend into the cutout in `ALWAYS` mode and one that explicitly
+fits that inset. Both regressions check the pre-IME layout bounds, while the visual viewport
+reflects the shorter decor. The rebuilt example passed the keyboard and observer Maestro flows on
+Medium_Phone_floating-ui with Android 17. The Dialog and cutout configurations were verified in
+Robolectric and remain unverified on device.
+
+The `SHORT_EDGES` fix passed 69 Robolectric tests, 765 Jest tests, 36 upstream hook comparisons,
+and lint and type checking for the library and example. The API 30 regressions use a 24 px top
+cutout and simulate the IME shortening the decor by 240 px. The portrait layout viewport includes
+the cutout, the landscape layout viewport excludes it, and both respect an explicit request to
+fit the cutout inset. The rebuilt Android 17 example passed the keyboard and observer Maestro
+flows on Medium_Phone_floating-ui. The cutout configurations were verified in Robolectric.
+
+The Android 13 top cutout fix passed 73 Robolectric tests, 765 Jest tests, 36 upstream hook
+comparisons, and lint and type checking for the library and example. The Android 13 regression
+uses a 24 px cutout and a 32 px hidden status bar. The layout viewport stays at 568 px as the
+visual viewport shrinks to 328 px. Android 12L and 14 regressions preserve their own cutout rules.
+A separate Robolectric probe computed the window frames with Android 13's `WindowLayout`.
+The rebuilt Android 17 example passed the keyboard flow on Medium_Phone_floating-ui. The observer
+flow first failed at the local popover visibility assertion and passed when rerun on its own.
+The Android 13 cutout configuration was verified in Robolectric.
+
+The Android 13 correction for windows that set both `FLAG_LAYOUT_IN_SCREEN` and
+`FLAG_LAYOUT_INSET_DECOR` passed 74 Robolectric tests, 765 Jest tests, 36 upstream hook
+comparisons, and lint and type checking for the library and example. The regression covers a
+constrained window with a hidden status bar, a relaxed window before the requested bar appears,
+and a visible bar. It also simulates IME pan and a nonzero window metrics origin. A separate
+Robolectric test confirmed both cutout decisions against Android 13's `WindowLayout`.
+The rebuilt Android 17 example passed the keyboard and observer Maestro flows on
+Medium_Phone_floating-ui. The Android 13 window configurations were verified in Robolectric.
+
+The bottom cutout fix passed 76 Robolectric tests, 765 Jest tests, 36 upstream hook comparisons,
+and lint and type checking for the library and example. The Android 13 and 14 regressions
+preserve a 584 px layout viewport with a 24 px cutout and a 16 px navigation bar while the
+visual viewport shrinks to 360 px. The tests also cover a requested bar that is still hidden,
+a constrained decor, a first geometry read with the keyboard open, and explicit cutout fitting.
+Separate Robolectric probes confirmed the 584 px case against each release's `WindowLayout`.
+The rebuilt Android 17 example passed the keyboard and observer Maestro flows on
+Medium_Phone_floating-ui. The Android 13 and 14 cutout cases were verified in Robolectric.
+
+The system bar follow-up passed 78 Robolectric tests, 765 Jest tests, 36 upstream hook
+comparisons, and lint and type checking for the library and example. On Android 13 and 14,
+the bottom cutout regression preserves the 576 px layout viewport when the keyboard forces
+the navigation bar to appear. The top cutout regression preserves the 600 px layout viewport
+on Android 14 and 15 while the requested status bar is still hidden. Separate Robolectric
+probes confirmed both cases against the corresponding versions of `WindowLayout`. The rebuilt
+Android 17 example passed the keyboard and observer Maestro flows on Medium_Phone_floating-ui.
+The system bar cutout configurations were verified in Robolectric.
+
+The expanded bottom cutout regression covers Android 13–15 with 16, 24, and 32 px
+navigation bars against a 24 px cutout. It checks keyboard open and close, requested bars
+that are still hidden, bars shown by the IME, explicit cutout fitting, and the first
+geometry read with the edge already obscured. Nine additional Robolectric cases compared
+the three bar heights against each release's `WindowLayout`. All 79 repository Robolectric
+tests, 765 Jest tests, 36 upstream hook comparisons, and library and example lint and
+type checks passed. The rebuilt example passed both Maestro flows on Medium_Phone_floating-ui
+with Android 17. Verification of the Android 13–15 cutout matrix used Robolectric.
+
+The top and bottom cutout regressions now run together on Android 11–15. Six separate
+Robolectric cases used the Android 11, 12, and 12L `DisplayPolicy` to compute the window
+frames for a requested status or navigation bar that was still hidden. In those cases
+the layout viewport remained 600 px throughout keyboard open and close, and the visual
+viewport shrank to 360 px with the keyboard open. All 85 repository Robolectric tests,
+765 Jest tests, 36 upstream hook comparisons, and library and example lint and type
+checks passed. The rebuilt example passed both Maestro flows on Medium_Phone_floating-ui
+with Android 17. Verification of the Android 11–15 cutout matrix used Robolectric.
+
+On the Android 17 Medium_Phone_floating-ui emulator, a temporary example route read both
+root boundaries through `useFloating` middleware with `autoUpdate`. Opening the keyboard
+reduced the visual viewport height from 866.3 dp to 553.9 dp while the layout viewport
+stayed at 866.3 dp. Reducing the window height changed both readings to 713.9 dp. Switching
+from gesture navigation to three-button navigation changed both readings to 842.3 dp.
+The layout viewport stayed at its new height through keyboard open and close in both
+configurations. The readings returned to baseline after restoring the original settings.
+
+On the iOS 27.2 iPhone 18 Pro (floating-ui) simulator, a temporary example route read both
+root boundaries through `useFloating` middleware with `autoUpdate`. With the software
+keyboard closed, both rectangles were `(0, 62, 402, 778)` pt in portrait and updated to
+`(62, 0, 750, 382)` pt after rotating to landscape. Opening the keyboard reduced the visual
+viewport height to 483 pt in portrait and 178 pt in landscape. The layout viewport height
+remained 778 pt in portrait and 382 pt in landscape. Dismissing the keyboard restored the
+visual rectangle in each orientation, and rotating back restored both portrait rectangles.
+Landscape support was enabled in the temporary simulator build for this check.

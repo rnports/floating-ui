@@ -33,7 +33,12 @@ struct FloatingGeometry {
   /** @see https://github.com/floating-ui/floating-ui/blob/12d94738472e922e1b3fa31b02b2b61b9ed77e6a/packages/dom/src/utils/getViewportRect.ts#L17 */
   // UIWindow safe area and keyboard bounds take the place of visualViewport.
   func getViewportRect(in window: UIWindow, useKeyboardLayoutGuide: Bool = false) -> CGRect {
-    let safe = window.bounds.inset(by: window.safeAreaInsets)
+    return getVisualViewportRect(in: window, layoutViewport: window.bounds.inset(by: window.safeAreaInsets),
+                                 useKeyboardLayoutGuide: useKeyboardLayoutGuide)
+  }
+
+  private func getVisualViewportRect(in window: UIWindow, layoutViewport safe: CGRect,
+                                     useKeyboardLayoutGuide: Bool) -> CGRect {
     let keyboard: CGRect
     // Notification end frames capture keyboard transitions before the layout
     // guide necessarily settles. When no notification is known, the guide is
@@ -161,9 +166,11 @@ struct FloatingGeometry {
     if includeAncestors {
       forEachClippingAncestor(of: view, in: window, usePresentation: usePresentation) { ancestors.append($0) }
     }
-    let viewport = getViewportRect(in: window, useKeyboardLayoutGuide: useKeyboardLayoutGuide)
-    return ["viewport": Self.rectMap(viewport), "ancestors": ancestors.map(Self.rectMap),
-            "includesAncestors": includeAncestors]
+    let layoutViewport = window.bounds.inset(by: window.safeAreaInsets)
+    let viewport = getVisualViewportRect(in: window, layoutViewport: layoutViewport,
+                                         useKeyboardLayoutGuide: useKeyboardLayoutGuide)
+    return ["viewport": Self.rectMap(viewport), "layoutViewport": Self.rectMap(layoutViewport),
+            "ancestors": ancestors.map(Self.rectMap), "includesAncestors": includeAncestors]
   }
 
   private func forEachClippingAncestor(of view: UIView, in window: UIWindow, usePresentation: Bool = false,

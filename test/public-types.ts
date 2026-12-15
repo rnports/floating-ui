@@ -206,8 +206,9 @@ function NativeComputePosition(reference: ViewInstance, floating: ViewInstance) 
   offset(() => 'test');
   // @ts-expect-error RN middleware accepts window rectangles and clipping ancestors.
   shift({ boundary: 'invalid' });
-  // @ts-expect-error The CSS layout viewport has no RN counterpart.
   size({ rootBoundary: 'layoutViewport' });
+  // @ts-expect-error The native window has no document boundary.
+  size({ rootBoundary: 'document' });
   // @ts-expect-error The limiter requires a function and options.
   shift({ limiter: 'test' });
   // @ts-expect-error Overflow detection requires a middleware state.

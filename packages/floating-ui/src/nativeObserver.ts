@@ -7,6 +7,7 @@ import { unwrapElement } from './utils/unwrapElement';
 // Native snapshots provide window-coordinate inputs for JS clipping.
 export interface NativeClipping {
   viewport: Rect;
+  layoutViewport?: Rect;
   ancestors: Rect[];
   includesAncestors?: boolean;
 }
@@ -386,6 +387,7 @@ function validClipping(value?: NativeClipping): boolean {
   return (
     !!value &&
     validRect(value.viewport) &&
+    (value.layoutViewport === undefined || validRect(value.layoutViewport)) &&
     Array.isArray(value.ancestors) &&
     value.ancestors.every((rect) => validRect(rect)) &&
     (value.includesAncestors === undefined || typeof value.includesAncestors === 'boolean')

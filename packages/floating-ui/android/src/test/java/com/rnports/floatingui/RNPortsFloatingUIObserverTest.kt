@@ -2,13 +2,20 @@ package com.rnports.floatingui
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.os.Looper
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams
+import android.view.WindowMetrics
 import android.widget.FrameLayout
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -46,6 +53,9 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowWindowManagerImpl
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -554,17 +564,458 @@ class RNPortsFloatingUIObserverTest {
     val scrollY = rootParent.javaClass.getDeclaredField("mCurScrollY").apply { isAccessible = true }
     val referenceBeforePan = platform.getBoundingClientRect(scene.reference)
     val imeInsets = WindowInsetsCompat.Builder()
+      .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+      .setVisible(WindowInsetsCompat.Type.statusBars(), true)
+      .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 16))
+      .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
       .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 240))
       .setVisible(WindowInsetsCompat.Type.ime(), true)
       .build()
     Mockito.mockStatic(ViewCompat::class.java).use { insets ->
       insets.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }.thenReturn(imeInsets)
-      val viewport = platform.getViewportRect(root)
-      assertEquals(RectF(0f, 0f, 400f, 360f), viewport)
+      val viewports = platform.getClippingGeometry(root, false).viewports
+      assertEquals(RectF(0f, 24f, 400f, 360f), viewports.visual)
+      assertEquals(RectF(0f, 24f, 400f, 584f), viewports.layout)
 
       scrollY.setInt(rootParent, 100)
       assertEquals(referenceBeforePan.top - 100, platform.getBoundingClientRect(scene.reference).top, 0.01f)
-      assertEquals(viewport, platform.getViewportRect(root))
+      assertEquals(viewports, platform.getViewports(root))
+    }
+  }
+
+  @Test fun layoutViewportChangesTriggerUpdatesEvenWhenImeKeepsVisualViewportFixed() {
+    val scene = createScene()
+    val root = scene.reference.rootView
+    val navigationBars = WindowInsetsCompat.Type.navigationBars()
+    val ime = WindowInsetsCompat.Type.ime()
+    fun insets(bottom: Int) = WindowInsetsCompat.Builder()
+      .setInsets(navigationBars, Insets.of(0, 0, 0, bottom))
+      .setVisible(navigationBars, true)
+      .setInsets(ime, Insets.of(0, 0, 0, 240))
+      .setVisible(ime, true)
+      .build()
+
+    Mockito.mockStatic(ViewCompat::class.java).use { viewCompat ->
+      var currentInsets = insets(16)
+      viewCompat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }
+        .thenAnswer { currentInsets }
+      observer.bindLayoutShift("move", 12, 14)
+      val before = FloatingGeometry().getViewports(root)
+
+      currentInsets = insets(32)
+      val after = FloatingGeometry().getViewports(root)
+      assertEquals(before.visual, after.visual)
+      assertFalse(before.layout == after.layout)
+      root.viewTreeObserver.dispatchOnGlobalLayout()
+      advanceMainThread(40)
+      assertEquals("move", events.single().getString("id"))
+    }
+  }
+
+  @Config(sdk = [29, 30, 33], qualifiers = "w400dp-h600dp-mdpi")
+  @Test fun layoutViewportKeepsAvailableWindowHeightWhenImeResizesTheDecor() {
+    assertLayoutViewportKeepsAvailableWindowHeight(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+  }
+
+  @Config(sdk = [30], qualifiers = "w400dp-h600dp-mdpi", shadows = [CountingWindowMetrics::class])
+  @Test fun layoutViewportStaysStableWhenImeFitsButCutoutDoesNot() {
+    assertLayoutViewportWithCutout(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+      width = 400, height = 600, implicitTopInset = 0)
+  }
+
+  @Config(sdk = [30], qualifiers = "w400dp-h600dp-port-mdpi", shadows = [CountingWindowMetrics::class])
+  @Test fun layoutViewportIncludesShortEdgeCutoutInPortrait() {
+    assertLayoutViewportWithCutout(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES,
+      width = 400, height = 600, implicitTopInset = 0)
+  }
+
+  @Config(sdk = [30], qualifiers = "w600dp-h400dp-land-mdpi", shadows = [CountingWindowMetrics::class])
+  @Test fun layoutViewportExcludesLongEdgeCutoutInLandscape() {
+    assertLayoutViewportWithCutout(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES,
+      width = 600, height = 400, implicitTopInset = 24)
+  }
+
+  private fun assertLayoutViewportWithCutout(cutoutMode: Int, width: Int, height: Int, implicitTopInset: Int) {
+    activity.window.apply {
+      addFlags(LayoutParams.FLAG_FULLSCREEN)
+      setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
+    val root = createScene().reference.rootView
+    val params = (root.layoutParams as LayoutParams).apply {
+      // Isolate the cutout modes from the in-screen system bar exception.
+      @Suppress("DEPRECATION")
+      val layoutInsetDecor = LayoutParams.FLAG_LAYOUT_INSET_DECOR
+      flags = flags and layoutInsetDecor.inv()
+      fitInsetsTypes = WindowInsets.Type.ime()
+      fitInsetsSides = WindowInsets.Side.all()
+      layoutInDisplayCutoutMode = cutoutMode
+    }
+    CountingWindowMetrics.cutoutOnly = true
+    try {
+      Mockito.mockStatic(ViewCompat::class.java).use { mock ->
+        mock.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }
+          .thenReturn(WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 24, 0, 0)).build())
+        fun assertStableLayout(topInset: Int) {
+          val layoutHeight = height - topInset
+          root.layout(0, 0, width, layoutHeight)
+          val before = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+          assertEquals(layoutHeight.toDouble(), before.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+
+          val resizedHeight = layoutHeight - 240
+          root.layout(0, 0, width, resizedHeight)
+          val after = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+          assertEquals(resizedHeight.toDouble(), after.getMap("viewport")!!.getDouble("height"), 0.01)
+          assertEquals(before.getMap("layoutViewport"), after.getMap("layoutViewport"))
+        }
+
+        assertStableLayout(implicitTopInset)
+        params.fitInsetsTypes = WindowInsets.Type.ime() or WindowInsets.Type.displayCutout()
+        assertStableLayout(24)
+      }
+    } finally {
+      CountingWindowMetrics.cutoutOnly = false
+    }
+  }
+
+  @Config(sdk = [32, 33, 34])
+  @Test fun layoutViewportUsesHiddenStatusBarHeightForTopCutoutOnlyOnAndroid13() {
+    // Android 13's WindowLayout uses the larger of the cutout and the status bar frame.
+    val top = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.TIRAMISU) 32 else 24
+    assertLayoutViewportWithStatusBar(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER,
+      topCutout = 24, expectedTop = top)
+    assertLayoutViewportWithStatusBar(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT,
+      topCutout = 24, expectedTop = top)
+  }
+
+  @Config(sdk = [33])
+  @Test fun layoutViewportDoesNotReserveHiddenStatusBarWithoutATopCutoutConstraint() {
+    assertLayoutViewportWithStatusBar(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER,
+      topCutout = 0, expectedTop = 0)
+    assertLayoutViewportWithStatusBar(LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+      topCutout = 24, expectedTop = 0)
+  }
+
+  @Config(sdk = [30, 31, 32, 33, 34, 35])
+  @Test fun layoutViewportUsesActualTopEdgeForInScreenDecor() {
+    val mode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+    val constrainedTop = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.TIRAMISU) 32 else 24
+    assertLayoutViewportWithStatusBar(mode, topCutout = 24, expectedTop = constrainedTop, inScreenDecor = true)
+    // The window policy can relax the cutout before the requested status bar becomes visible.
+    assertLayoutViewportWithStatusBar(mode, topCutout = 24, expectedTop = 0, inScreenDecor = true,
+      statusBarRequested = true)
+    assertLayoutViewportWithStatusBar(mode, topCutout = 24, expectedTop = 32, inScreenDecor = true,
+      statusBarVisible = true)
+  }
+
+  @Config(sdk = [30, 31, 32, 33, 34, 35])
+  @Suppress("DEPRECATION")
+  @Test fun layoutViewportPreservesBottomCutoutDecisionWhenImeShortensInScreenDecor() {
+    val bounds = Rect(0, 40, 400, 640)
+    val navigationBars = WindowInsets.Type.navigationBars()
+    val cutout = WindowInsets.Type.displayCutout()
+    val manager = Mockito.mock(WindowManager::class.java)
+    val hostContext = object : ContextWrapper(activity) {
+      override fun getSystemService(name: String): Any? =
+        if (name == Context.WINDOW_SERVICE) manager else super.getSystemService(name)
+    }
+    val decor = object : FrameLayout(hostContext) {
+      var pan = 0
+
+      override fun getLocationInWindow(outLocation: IntArray) {
+        outLocation[0] = 0
+        outLocation[1] = pan
+      }
+
+      override fun getLocationOnScreen(outLocation: IntArray) {
+        getLocationInWindow(outLocation)
+        outLocation[1] += bounds.top
+      }
+    }
+    val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT,
+      LayoutParams.TYPE_BASE_APPLICATION, LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_INSET_DECOR,
+      -1)
+    decor.layoutParams = params
+
+    Mockito.mockStatic(ViewCompat::class.java).use { mock ->
+      for (barHeight in listOf(16, 24, 32)) {
+        fun viewports(geometry: FloatingGeometry, decorHeight: Int, barVisible: Boolean, keyboardOpen: Boolean): ViewportRects {
+          val visibleBarHeight = if (barVisible) barHeight else 0
+          val ime = WindowInsets.Type.ime()
+          val metricsInsets = WindowInsets.Builder()
+            .setInsets(cutout, android.graphics.Insets.of(0, 0, 0, 24))
+            .setVisible(cutout, true)
+            .setInsets(navigationBars, android.graphics.Insets.of(0, 0, 0, visibleBarHeight))
+            .setInsetsIgnoringVisibility(navigationBars, android.graphics.Insets.of(0, 0, 0, barHeight))
+            .setVisible(navigationBars, barVisible)
+            .setInsets(ime, android.graphics.Insets.of(0, 0, 0, if (keyboardOpen) 240 else 0))
+            .setVisible(ime, keyboardOpen)
+            .build()
+          Mockito.`when`(manager.currentWindowMetrics).thenReturn(WindowMetrics(bounds, metricsInsets))
+          val rootBarHeight = maxOf(0, visibleBarHeight - (bounds.height() - decorHeight))
+          mock.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(decor) }
+            .thenReturn(WindowInsetsCompat.Builder()
+              .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, rootBarHeight)).build())
+          decor.pan = if (keyboardOpen) -20 else 0
+          decor.layout(0, 0, 400, decorHeight)
+          return geometry.getViewports(decor)
+        }
+
+        val requestedBarFrame = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || barHeight >= 24)
+          600 else 576
+        val geometry = FloatingGeometry()
+        params.fitInsetsTypes = WindowInsets.Type.ime()
+        val hidden = viewports(geometry, 576, barVisible = false, keyboardOpen = false)
+        assertEquals(RectF(0f, 0f, 400f, 576f), hidden.layout)
+        // The keyboard can force the bar visible while the app still requests it hidden.
+        val forced = viewports(geometry, 360, barVisible = true, keyboardOpen = true)
+        assertEquals(RectF(0f, 0f, 400f, (minOf(576, 600 - barHeight)).toFloat()), forced.layout)
+        assertEquals(hidden, viewports(geometry, 576, barVisible = false, keyboardOpen = false))
+
+        // The frame can enter the cutout as soon as the app requests the bar.
+        val requested = viewports(geometry, requestedBarFrame, barVisible = false, keyboardOpen = false)
+        assertEquals(RectF(0f, 0f, 400f, requestedBarFrame.toFloat()), requested.layout)
+        val opened = viewports(geometry, 360, barVisible = false, keyboardOpen = true)
+        assertEquals("hidden requested bar of ${barHeight}px", requested.layout, opened.layout)
+        assertEquals(RectF(0f, 0f, 400f, 360f), opened.visual)
+        assertEquals(requested, viewports(geometry, requestedBarFrame, barVisible = false, keyboardOpen = false))
+
+        // Record the frame edge even when the visible bar covers the cutout.
+        val initiallyVisible = FloatingGeometry()
+        val shown = viewports(initiallyVisible, requestedBarFrame, barVisible = true, keyboardOpen = false)
+        assertEquals(RectF(0f, 0f, 400f, minOf(requestedBarFrame, 600 - barHeight).toFloat()), shown.layout)
+        assertEquals(requested.layout, viewports(initiallyVisible, 360, barVisible = false, keyboardOpen = true).layout)
+
+        val firstRead = viewports(FloatingGeometry(), 360, barVisible = true, keyboardOpen = true)
+        assertEquals(shown.layout, firstRead.layout)
+        val firstReadWithBarHidden = viewports(FloatingGeometry(), 360, barVisible = false, keyboardOpen = true)
+        assertEquals(hidden.layout, firstReadWithBarHidden.layout)
+
+        params.fitInsetsTypes = WindowInsets.Type.ime() or cutout
+        val explicitlyFitted = FloatingGeometry()
+        val fitted = viewports(explicitlyFitted, 576, barVisible = false, keyboardOpen = false)
+        assertEquals(hidden.layout, fitted.layout)
+        assertEquals(fitted.layout, viewports(explicitlyFitted, 360, barVisible = false, keyboardOpen = true).layout)
+      }
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun assertLayoutViewportWithStatusBar(cutoutMode: Int, topCutout: Int, expectedTop: Int,
+    inScreenDecor: Boolean = false, statusBarVisible: Boolean = false,
+    statusBarRequested: Boolean = statusBarVisible) {
+    val statusBarHeight = 32
+    val statusBarType = WindowInsets.Type.statusBars()
+    val visibleStatusBarTop = if (statusBarVisible) statusBarHeight else 0
+    val metricsInsets = WindowInsets.Builder()
+      .setInsets(WindowInsets.Type.displayCutout(), android.graphics.Insets.of(0, topCutout, 0, 0))
+      .setVisible(WindowInsets.Type.displayCutout(), topCutout > 0)
+      .setInsets(statusBarType, android.graphics.Insets.of(0, visibleStatusBarTop, 0, 0))
+      .setInsetsIgnoringVisibility(statusBarType, android.graphics.Insets.of(0, statusBarHeight, 0, 0))
+      .setVisible(statusBarType, statusBarVisible)
+      .build()
+    val metricsBounds = Rect(0, 40, 400, 640)
+    val manager = Mockito.mock(WindowManager::class.java)
+    Mockito.`when`(manager.currentWindowMetrics).thenReturn(WindowMetrics(metricsBounds, metricsInsets))
+    val hostContext = object : ContextWrapper(activity) {
+      override fun getSystemService(name: String): Any? =
+        if (name == Context.WINDOW_SERVICE) manager else super.getSystemService(name)
+    }
+    val decorTop = expectedTop - visibleStatusBarTop
+    val decor = object : FrameLayout(hostContext) {
+      var windowY = 0
+
+      override fun getLocationInWindow(outLocation: IntArray) {
+        outLocation[0] = 0
+        outLocation[1] = windowY
+      }
+
+      override fun getLocationOnScreen(outLocation: IntArray) {
+        getLocationInWindow(outLocation)
+        outLocation[1] += metricsBounds.top + decorTop
+      }
+    }.apply {
+      layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT,
+        LayoutParams.TYPE_BASE_APPLICATION, 0, -1).apply {
+        if (!statusBarRequested) flags = LayoutParams.FLAG_FULLSCREEN
+        if (inScreenDecor) flags = flags or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_INSET_DECOR
+        layoutInDisplayCutoutMode = cutoutMode
+        fitInsetsTypes = WindowInsets.Type.ime()
+        fitInsetsSides = WindowInsets.Side.all()
+      }
+    }
+    Mockito.mockStatic(ViewCompat::class.java).use { mock ->
+      mock.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(decor) }
+        .thenReturn(WindowInsetsCompat.Builder()
+          .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, visibleStatusBarTop, 0, 0)).build())
+      val geometry = FloatingGeometry()
+      decor.layout(0, 0, 400, 600 - decorTop)
+      val before = geometry.getViewports(decor)
+      decor.windowY = -20
+      decor.layout(0, 0, 400, 360 - decorTop)
+      val after = geometry.getViewports(decor)
+
+      assertEquals(RectF(0f, visibleStatusBarTop.toFloat(), 400f, (600 - decorTop).toFloat()), before.layout)
+      assertEquals(before.layout, after.layout)
+      assertEquals(RectF(0f, visibleStatusBarTop.toFloat(), 400f, (360 - decorTop).toFloat()), after.visual)
+    }
+  }
+
+  @Config(sdk = [33], qualifiers = "w400dp-h600dp-mdpi")
+  @Test fun layoutViewportRestoresImeShortenedFullscreenWindowWithCompatFit() {
+    val dialog = Dialog(activity, android.R.style.Theme_Material_Light_Dialog)
+    try {
+      val root = FrameLayout(activity)
+      val reference = View(activity).apply { id = 12 }
+      val floating = View(activity).apply { id = 14 }
+      register(reference, floating)
+      root.addView(reference)
+      root.addView(floating)
+      val window = dialog.window!!
+      window.addFlags(LayoutParams.FLAG_FULLSCREEN)
+      window.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+      dialog.setContentView(root)
+      window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+      dialog.show()
+      advanceMainThread(20)
+      val decor = window.decorView
+      val params = decor.layoutParams as LayoutParams
+      assertEquals(0, params.flags and LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+      assertTrue(params.flags and LayoutParams.FLAG_FULLSCREEN != 0)
+      assertEquals(WindowInsets.Type.systemBars(), params.fitInsetsTypes)
+      val adjusted = LayoutParams().apply { copyFrom(params) }
+      decor.parent.javaClass.getDeclaredMethod("adjustLayoutParamsForCompatibility", LayoutParams::class.java)
+        .invoke(null, adjusted)
+      assertTrue(adjusted.fitInsetsTypes and WindowInsets.Type.ime() != 0)
+      decor.layout(0, 0, 400, 600)
+      Mockito.mockStatic(ViewCompat::class.java).use { mock ->
+        mock.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(decor) }
+          .thenReturn(WindowInsetsCompat.Builder().build())
+        val before = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+        assertEquals(600.0, before.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+        decor.layout(0, 0, 400, 360)
+        val after = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+        assertEquals(360.0, after.getMap("viewport")!!.getDouble("height"), 0.01)
+        assertEquals(before.getMap("layoutViewport"), after.getMap("layoutViewport"))
+      }
+    } finally {
+      dialog.dismiss()
+    }
+  }
+
+  @Config(sdk = [30], qualifiers = "w400dp-h600dp-mdpi", shadows = [CountingWindowMetrics::class])
+  @Test fun layoutViewportRespectsReservedHiddenNavigationBar() {
+    val window = activity.window
+    window.clearFlags(LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+    window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    val root = createScene().reference.rootView
+    val params = root.layoutParams as LayoutParams
+    params.apply {
+      fitInsetsTypes = WindowInsets.Type.systemBars()
+      fitInsetsSides = WindowInsets.Side.all()
+      isFitInsetsIgnoringVisibility = true
+    }
+    root.layout(0, 0, 400, 528)
+
+    Mockito.mockStatic(ViewCompat::class.java).use { viewCompat ->
+      viewCompat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }
+        .thenReturn(WindowInsetsCompat.Builder().build())
+      val initial = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+      assertEquals(528.0, initial.getMap("viewport")!!.getDouble("height"), 0.01)
+      assertEquals(528.0, initial.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+
+      // If only the top is fitted, the hidden navigation bar no longer limits the layout viewport.
+      params.fitInsetsSides = WindowInsets.Side.TOP
+      val topOnly = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+      assertEquals(576.0, topOnly.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+
+      params.apply {
+        fitInsetsSides = WindowInsets.Side.all()
+        isFitInsetsIgnoringVisibility = false
+      }
+      val visibleOnly = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+      assertEquals(576.0, visibleOnly.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+    }
+  }
+
+  @Config(sdk = [30], qualifiers = "w400dp-h600dp-mdpi", shadows = [CountingWindowMetrics::class])
+  @Test fun viewportObserversShareWindowMetricsAndRefreshAfterResize() {
+    activity.window.clearFlags(LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+    activity.window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    val scene = createScene()
+    val root = scene.reference.rootView
+    scene.referenceParent.id = 22
+    scene.floatingParent.id = 24
+    register(scene.referenceParent, scene.floatingParent)
+
+    Mockito.mockStatic(ViewCompat::class.java).use { viewCompat ->
+      viewCompat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }
+        .thenReturn(WindowInsetsCompat.Builder().build())
+      observer.bindLayoutShift("first", 12, 14)
+      observer.bindAncestorResize("first", 12, 14)
+      observer.bindLayoutShift("second", 22, 24)
+      observer.bindAncestorResize("second", 22, 24)
+      read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+      read { observer.getClippingGeometry(22, 24, "floating", false, it) }
+      advanceMainThread(40)
+      events.clear()
+
+      CountingWindowMetrics.requests = 0
+      root.viewTreeObserver.dispatchOnGlobalLayout()
+      advanceMainThread(40)
+      assertEquals(0, CountingWindowMetrics.requests)
+      assertTrue(events.isEmpty())
+
+      root.layout(0, 0, 400, 420)
+      root.viewTreeObserver.dispatchOnGlobalLayout()
+      advanceMainThread(40)
+      assertEquals(1, CountingWindowMetrics.requests)
+      assertEquals(listOf("first", "second"), events.map { it.getString("id") }.sortedBy { it })
+      for (event in events) {
+        val clipping = event.getMap("geometry")!!.getMap("floatingClipping")!!
+        assertEquals(420.0, clipping.getMap("viewport")!!.getDouble("height"), 0.01)
+        assertEquals(576.0, clipping.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+      }
+    }
+  }
+
+  @Config(sdk = [29], qualifiers = "w400dp-h600dp-mdpi")
+  @Test fun layoutViewportKeepsAvailableWindowHeightWhenAndroidChoosesResize() {
+    assertLayoutViewportKeepsAvailableWindowHeight(LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED)
+  }
+
+  @Config(sdk = [29], qualifiers = "w400dp-h600dp-mdpi")
+  @Test fun layoutViewportKeepsAvailableWindowHeightWhenWindowFitsImeWithAdjustPan() {
+    assertLayoutViewportKeepsAvailableWindowHeight(LayoutParams.SOFT_INPUT_ADJUST_PAN)
+  }
+
+  @Config(sdk = [29], qualifiers = "w400dp-h600dp-mdpi")
+  @Test fun layoutViewportKeepsAvailableWindowHeightWhenWindowFitsImeWithAdjustNothing() {
+    assertLayoutViewportKeepsAvailableWindowHeight(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+  }
+
+  private fun assertLayoutViewportKeepsAvailableWindowHeight(softInputMode: Int) {
+    val window = activity.window
+    window.clearFlags(LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+    window.setLayout(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    window.setSoftInputMode(softInputMode)
+    val scene = createScene()
+    val root = scene.reference.rootView
+    val insets = WindowInsetsCompat.Builder().build()
+
+    Mockito.mockStatic(ViewCompat::class.java).use { viewCompat ->
+      viewCompat.`when`<WindowInsetsCompat> { ViewCompat.getRootWindowInsets(root) }.thenReturn(insets)
+      observer.bindLayoutShift("move", 12, 14)
+      val before = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
+      assertEquals(600.0, before.getMap("layoutViewport")!!.getDouble("height"), 0.01)
+
+      // The window manager can resize the decor to fit above the IME, leaving no IME inset inside it.
+      root.layout(0, 0, 400, 360)
+      root.viewTreeObserver.dispatchOnGlobalLayout()
+      advanceMainThread(40)
+      val clipping = snapshot().getMap("floatingClipping")!!
+      assertEquals(360.0, clipping.getMap("viewport")!!.getDouble("height"), 0.01)
+      assertEquals(600.0, clipping.getMap("layoutViewport")!!.getDouble("height"), 0.01)
     }
   }
 
@@ -880,6 +1331,7 @@ class RNPortsFloatingUIObserverTest {
     assertEquals(0.5, origin.getDouble("scaleY"), 0.001)
   }
 
+  @Config(sdk = [29, 35])
   @Test fun sameDialogViewsUseTheirOwnWindow() {
     val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
     try {
@@ -890,14 +1342,19 @@ class RNPortsFloatingUIObserverTest {
       root.addView(reference)
       root.addView(floating)
       dialog.setContentView(root)
+      val window = dialog.window!!
+      window.setLayout(240, 300)
+      window.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
       dialog.show()
       advanceMainThread(20)
-      dialog.window!!.decorView.layout(0, 0, 240, 300)
+      window.decorView.layout(0, 0, 240, 300)
       reference.layout(20, 30, 60, 50)
       floating.layout(0, 0, 80, 30)
       assertTrue(measure().hasKey("reference"))
       val clipping = read { observer.getClippingGeometry(12, 14, "floating", false, it) }
       assertEquals(240.0, clipping.getMap("viewport")!!.getDouble("width"), 0.01)
+      assertEquals(240.0, clipping.getMap("layoutViewport")!!.getDouble("width"), 0.01)
+      assertEquals(300.0, clipping.getMap("layoutViewport")!!.getDouble("height"), 0.01)
 
       val activityReference = View(activity).apply { id = 16 }
       (activity.window.decorView as android.view.ViewGroup).addView(activityReference)
@@ -1216,7 +1673,7 @@ class RNPortsFloatingUIObserverTest {
     scene.reference.getLocationInWindow(location)
     fun visibleWidthFromPositioning(): Float {
       val positioning = FloatingGeometry().getClippingGeometry(scene.reference)
-      val right = positioning.ancestors.fold(positioning.viewport.right) { x, r -> minOf(x, r.right) }
+      val right = positioning.ancestors.fold(positioning.viewports.visual.right) { x, r -> minOf(x, r.right) }
       return minOf(right - location[0], scene.reference.width.toFloat())
     }
     assertTrue(scene.reference.getGlobalVisibleRect(visible))
@@ -1375,5 +1832,33 @@ class RNPortsFloatingUIObserverTest {
       detachViewFromParent(child)
       target.attachViewToParent(child, 0, child.layoutParams)
     }
+  }
+}
+
+@Implements(className = "android.view.WindowManagerImpl", isInAndroidSdk = false)
+class CountingWindowMetrics : ShadowWindowManagerImpl() {
+  companion object {
+    var requests = 0
+    var cutoutOnly = false
+  }
+
+  @Implementation
+  override fun getWindowInsetsFromServer(attributes: LayoutParams, bounds: Rect): WindowInsets {
+    requests++
+    if (cutoutOnly) {
+      return WindowInsets.Builder()
+        .setInsets(WindowInsets.Type.displayCutout(), android.graphics.Insets.of(0, 24, 0, 0))
+        .setVisible(WindowInsets.Type.displayCutout(), true)
+        .build()
+    }
+    val statusBar = android.graphics.Insets.of(0, 24, 0, 0)
+    val navigationBar = android.graphics.Insets.of(0, 0, 0, 48)
+    return WindowInsets.Builder()
+      .setInsets(WindowInsets.Type.statusBars(), statusBar)
+      .setInsetsIgnoringVisibility(WindowInsets.Type.statusBars(), statusBar)
+      .setVisible(WindowInsets.Type.statusBars(), true)
+      .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(), navigationBar)
+      .setVisible(WindowInsets.Type.navigationBars(), false)
+      .build()
   }
 }
